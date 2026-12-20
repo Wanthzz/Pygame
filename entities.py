@@ -9,6 +9,7 @@ from settings import (
     PLAYER_FRAME, BULLET_FRAME, ENEMY_FRAMES,
     BACKGROUND_IMAGE, CLOUDS_IMAGE, BACKGROUND_SCALE, BACKGROUND_SPEED, CLOUDS_SPEED,
     PLAYER_SPEED, BULLET_SPEED, ENEMY_SPEED_MIN, ENEMY_SPEED_MAX,
+    ITEM_SPEED, ITEM_SIZE, INVINCIBLE_FRAMES, BLINK_FRAMES, WHITE, GREEN,
 )
 
 _image_cache = {}
@@ -56,8 +57,20 @@ class Player(pygame.sprite.Sprite):
 
     def __init__(self):
         super().__init__()
-        self.image = load_frame(*PLAYER_FRAME)
+        self.normal_image = load_frame(*PLAYER_FRAME)
+        # 무적 중 깜빡일 때 잠깐 보여 줄 투명한 그림 (크기는 같음)
+        self.hidden_image = pygame.Surface(self.normal_image.get_size(), pygame.SRCALPHA)
+        self.image = self.normal_image
         self.rect = self.image.get_rect(midbottom=(WIDTH // 2, HEIGHT - 10))
+        self.invincible_frames = 0  # 0 보다 크면 무적. 매 프레임 1씩 줄어든다.
+
+    @property
+    def invincible(self):
+        return self.invincible_frames > 0
+
+    def make_invincible(self):
+        """아이템을 먹었을 때 부른다. 무적 시간을 처음부터 다시 센다."""
+        self.invincible_frames = INVINCIBLE_FRAMES
 
     def update(self, keys):
         """매 프레임 한 번 불린다. keys 는 pygame.key.get_pressed() 의 결과."""
@@ -70,6 +83,14 @@ class Player(pygame.sprite.Sprite):
             self.rect.x += PLAYER_SPEED
         self.rect.left = max(0, self.rect.left)
         self.rect.right = min(WIDTH, self.rect.right)
+
+        # 무적 시간 감소 + 깜빡임 (BLINK_FRAMES 마다 보였다 안 보였다)
+        if self.invincible_frames > 0:
+            self.invincible_frames -= 1
+        if self.invincible and (self.invincible_frames // BLINK_FRAMES) % 2 == 0:
+            self.image = self.hidden_image
+        else:
+            self.image = self.normal_image
 
     def shoot(self):
         """플레이어 위쪽 가운데에서 출발하는 총알 하나를 만들어 돌려준다."""
@@ -106,3 +127,20 @@ class Enemy(pygame.sprite.Sprite):
 
     def update(self):
         self.rect.y += self.speed
+
+
+class Item(pygame.sprite.Sprite):
+    """적을 맞혔을 때 가끔 떨어지는 아이템. 먹으면 잠시 무적이 된다."""
+
+    def __init__(self, x, y):
+        super().__init__()
+        self.image = pygame.Surface((ITEM_SIZE, ITEM_SIZE), pygame.SRCALPHA)
+        r = ITEM_SIZE // 2
+        pygame.draw.circle(self.image, GREEN, (r, r), r)
+        pygame.draw.circle(self.image, WHITE, (r, r), r, 2)  # 흰 테두리
+        self.rect = self.image.get_rect(center=(x, y))
+
+    def update(self):
+        self.rect.y += ITEM_SPEED
+        if self.rect.top > HEIGHT:  # 못 먹고 화면 아래로 나가면 없앤다
+            self.kill()
