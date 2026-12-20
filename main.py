@@ -1,14 +1,15 @@
 """종스크롤 슈팅 게임. 실행: python main.py"""
+import random
 import sys
 
 import pygame
 
 from settings import (
     WIDTH, HEIGHT, FPS, TITLE, HIGHSCORE_FILE,
-    ENEMY_SPAWN_MS, START_LIVES, SCORE_PER_ENEMY,
+    ENEMY_SPAWN_MS, START_LIVES, SCORE_PER_ENEMY, ITEM_DROP_CHANCE,
     WHITE, YELLOW, RED, HUD_SHADE, GAME_OVER_SHADE,
 )
-from entities import Background, Player, Enemy
+from entities import Background, Player, Enemy, Item
 
 SPAWN_ENEMY = pygame.USEREVENT + 1  # "적을 하나 만들 때가 됐다"는 타이머 이벤트
 
@@ -56,6 +57,7 @@ class Game:
         self.all_sprites = pygame.sprite.Group()  # 화면에 그릴 모든 스프라이트
         self.bullets = pygame.sprite.Group()
         self.enemies = pygame.sprite.Group()
+        self.items = pygame.sprite.Group()
         self.player = Player()
         self.all_sprites.add(self.player)
         self.score = 0
@@ -107,16 +109,29 @@ class Game:
         self.player.update(pygame.key.get_pressed())
         self.bullets.update()
         self.enemies.update()
+        self.items.update()
 
         # TODO(F3): 총알과 적이 부딪히면 둘 다 없애고, 맞힌 적 하나당 SCORE_PER_ENEMY 점을 더할 것.
         #           힌트: pygame.sprite.groupcollide
         hits = pygame.sprite.groupcollide(self.enemies, self.bullets, True, True)
         self.score += len(hits) * SCORE_PER_ENEMY
 
+        # 맞힌 적마다 ITEM_DROP_CHANCE 확률로 그 자리에 아이템을 떨어뜨린다.
+        for enemy in hits:
+            if random.random() < ITEM_DROP_CHANCE:
+                item = Item(*enemy.rect.center)
+                self.items.add(item)
+                self.all_sprites.add(item)
+
+        # 플레이어가 아이템에 닿으면 아이템을 없애고 무적이 된다.
+        if pygame.sprite.spritecollide(self.player, self.items, True):
+            self.player.make_invincible()
+
         # TODO(F4): 적이 플레이어에 닿으면 그 적을 없애고 생명(self.lives)을 1 줄일 것.
         #           힌트: pygame.sprite.spritecollide
         collided_enemies = pygame.sprite.spritecollide(self.player, self.enemies, True)
-        self.lives -= len(collided_enemies)
+        if not self.player.invincible:  # 무적 중에는 부딪혀도 생명이 줄지 않음
+            self.lives -= len(collided_enemies)
 
         # 화면 아래로 지나간 적은 없앨 것.
         for enemy in list(self.enemies):

@@ -43,9 +43,17 @@ ENEMY_SPAWN_MS = 700  # 몇 밀리초마다 적이 하나씩 나타나는가
 START_LIVES = 3
 SCORE_PER_ENEMY = 10
 
+# 아이템 (적을 맞히면 가끔 떨어지고, 먹으면 잠시 무적)
+ITEM_DROP_CHANCE = 0.2        # 적 하나를 맞혔을 때 아이템이 떨어질 확률 (20%)
+ITEM_SPEED = 3                # 아이템이 아래로 떨어지는 속도 (픽셀/프레임)
+ITEM_SIZE = 24                # 아이템 그림의 가로·세로 크기
+INVINCIBLE_FRAMES = FPS * 3   # 무적 지속 시간 (3초 = 180프레임)
+BLINK_FRAMES = 6              # 무적 중 플레이어가 깜빡이는 간격 (프레임)
+
 # 색 (R, G, B) / 반투명 막 (R, G, B, 투명도)
 WHITE = (255, 255, 255)
 YELLOW = (255, 220, 0)
 RED = (230, 50, 50)
+GREEN = (60, 220, 90)
 HUD_SHADE = (0, 0, 0, 140)
 GAME_OVER_SHADE = (0, 0, 0, 170)
