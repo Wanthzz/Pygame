@@ -9,6 +9,9 @@ from settings import (
     WHITE, YELLOW, RED, HUD_SHADE, GAME_OVER_SHADE,
 )
 from entities import Background, Player, Enemy
+# ------------------
+from effects import EXPLOSION_DELAY, Explosion, HitEffect
+# ------------------
 
 SPAWN_ENEMY = pygame.USEREVENT + 1  # "적을 하나 만들 때가 됐다"는 타이머 이벤트
 
@@ -56,6 +59,9 @@ class Game:
         self.all_sprites = pygame.sprite.Group()  # 화면에 그릴 모든 스프라이트
         self.bullets = pygame.sprite.Group()
         self.enemies = pygame.sprite.Group()
+        # ------------------
+        self.effects = pygame.sprite.Group()
+        # ------------------
         self.player = Player()
         self.all_sprites.add(self.player)
         self.score = 0
@@ -97,6 +103,9 @@ class Game:
 
     # ---------------- 갱신 ----------------
     def update(self):
+        # ------------------
+        self.effects.update()  # 게임 종료 직전에 생긴 효과도 끝까지 재생한다.
+        # ------------------
         if self.game_over:
             return  # 게임 오버면 화면(배경 포함)을 멈춤.
 
@@ -111,11 +120,22 @@ class Game:
         # TODO(F3): 총알과 적이 부딪히면 둘 다 없애고, 맞힌 적 하나당 SCORE_PER_ENEMY 점을 더할 것.
         #           힌트: pygame.sprite.groupcollide
         hits = pygame.sprite.groupcollide(self.enemies, self.bullets, True, True)
+        # ------------------
+        for enemy, bullets in hits.items():
+            for bullet in bullets:
+                impact = enemy.rect.clip(bullet.rect).center
+                self.effects.add(HitEffect(impact))
+            self.effects.add(Explosion(enemy.rect, delay=EXPLOSION_DELAY))
+        # ------------------
         self.score += len(hits) * SCORE_PER_ENEMY
 
         # TODO(F4): 적이 플레이어에 닿으면 그 적을 없애고 생명(self.lives)을 1 줄일 것.
         #           힌트: pygame.sprite.spritecollide
         collided_enemies = pygame.sprite.spritecollide(self.player, self.enemies, True)
+        # ------------------
+        for enemy in collided_enemies:
+            self.effects.add(Explosion(enemy.rect))
+        # ------------------
         self.lives -= len(collided_enemies)
 
         # 화면 아래로 지나간 적은 없앨 것.
@@ -150,6 +170,9 @@ class Game:
             pygame.display.flip()
             return
         self.all_sprites.draw(self.screen)
+        # ------------------
+        self.effects.draw(self.screen)
+        # ------------------
         if self.game_over:
             self.screen.blit(self.dark_shade, (0, 0))  # 게임 오버 글자가 잘 보이게
         self.screen.blit(self.hud_shade, (0, 0))  # 점수·생명 글자 뒤 어두운 띠
