@@ -29,6 +29,7 @@ ENEMY_FRAMES = (
 )
 BULLET_ANIMATION_INTERVAL = 4  # 총알 모양이 바뀌는 간격(프레임)
 ENEMY_ANIMATION_INTERVAL = 6   # 적 모양이 바뀌는 간격(프레임)
+EXPLOSION_SCALE = 1.5 # 폭발 이펙트 크기
 # ------------------
 
 # 배경 (아래로 흐르는 속도, 픽셀/프레임)

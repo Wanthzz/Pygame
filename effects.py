@@ -6,6 +6,7 @@ from math import hypot
 import pygame
 
 from entities import load_frame
+from settings import EXPLOSION_SCALE
 
 
 HIT_DURATION = 10  # 타격 효과를 표시할 게임 프레임 수
@@ -56,7 +57,7 @@ class HitEffect(Effect):
 
 class Explosion(Effect):
     def __init__(self, enemy_rect, delay=0):
-        size = round(hypot(*enemy_rect.size) * 1.5)
+        size = round(hypot(*enemy_rect.size) * EXPLOSION_SCALE)
         frames = _load_frames("explosion_effects.png", size)
         super().__init__(enemy_rect.center, frames, EXPLOSION_DURATION, delay)
 # ------------------
