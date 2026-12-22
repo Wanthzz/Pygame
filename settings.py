@@ -72,7 +72,7 @@ ENEMY_HP_GROWTH_DIVISOR = 8  # 값이 클수록 2차항에 의한 체력 증가�
 
 # 게임 규칙
 # ------------------
-START_LIVES = 100
+START_LIVES = 10
 AUGMENT_SCORE = 120  # 증강체 선택에 필요한 점수 간격
 # ------------------
 
