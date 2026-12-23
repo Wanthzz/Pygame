@@ -13,8 +13,19 @@ ASSET_DIR = os.path.join(BASE_DIR, "assets")
 HIGHSCORE_FILE = os.path.join(BASE_DIR, "highscore.txt")
 
 # 스프라이트 시트에서 잘라 쓸 칸: (파일, (x, y, 가로, 세로), 확대 배율)
-PLAYER_FRAME = ("ship.png", (32, 0, 16, 24), 3)        # 48 x 72
-BULLET_FRAME = ("laser-bolts.png", (6, 18, 5, 12), 2)  # 10 x 24
+# ------------------
+PLAYER_SHEET = ("ship.png", None, 3)  # 시트 전체를 확대하면 한 칸은 48 x 72
+PLAYER_COLS = 5  # 왼쪽 기울기부터 정면을 거쳐 오른쪽 기울기까지
+PLAYER_ROWS = 2  # 엔진 불꽃
+PLAYER_TILT_INTERVAL = 3   # 기울기가 한 단계 바뀌는 간격(프레임)
+PLAYER_FLAME_INTERVAL = 6  # 엔진 불꽃이 바뀌는 간격(프레임)
+
+# 총알 애니메이션 (파일, 프레임별 영역, 확대 배율)
+BULLET_FRAMES = ("laser-bolts.png", ((6, 18, 5, 12), (20, 18, 5, 13)), 2)  # 10 x 24
+BULLET_ANIMATION_INTERVAL = 4  # 총알 모양이 바뀌는 간격(프레임)
+ENEMY_ANIMATION_INTERVAL = 6   # 적 모양이 바뀌는 간격(프레임)
+EXPLOSION_SCALE = 1.5 # 폭발 이펙트 크기
+# ------------------
 
 # 배경 (아래로 흐르는 속도, 픽셀/프레임)
 BACKGROUND_IMAGE = "desert-backgorund-looped.png"
@@ -39,24 +50,24 @@ BULLET_PIERCE = False
 # ------------------
 
 # ------------------
-# 적 종류별 외형, 체력, 이동 속도(픽셀/프레임), 처치 점수
+# 적 종류별 애니메이션, 체력, 이동 속도(픽셀/프레임), 처치 점수
 ENEMY_TYPES = {
     "small": {
-        "frame": ("enemy-small.png", (0, 0, 16, 16), 3),  # 48 x 48
+        "frames": ("enemy-small.png", ((0, 0, 16, 16), (16, 0, 16, 16)), 3),  # 48 x 48
         "hp": 20,
         "speed_min": 4,
         "speed_max": 4,
         "score": 10,
     },
     "medium": {
-        "frame": ("enemy-medium.png", (0, 0, 32, 16), 2),  # 64 x 32
+        "frames": ("enemy-medium.png", ((0, 0, 32, 16), (32, 0, 32, 16)), 2),  # 64 x 32
         "hp": 30,
         "speed_min": 3,
         "speed_max": 3,
         "score": 20,
     },
     "big": {
-        "frame": ("enemy-big.png", (3, 2, 26, 30), 2),  # 52 x 60
+        "frames": ("enemy-big.png", ((3, 2, 26, 30), (35, 2, 26, 30)), 2),  # 52 x 60
         "hp": 50,
         "speed_min": 2,
         "speed_max": 2,

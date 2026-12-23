@@ -13,6 +13,7 @@ from settings import (
 )
 from entities import Background, Player, Enemy
 # ------------------
+from effects import EXPLOSION_DELAY, Explosion, HitEffect
 from augment import (
     apply_augment, create_augment_screen, get_available_augments,
     get_augment_choices, get_augment_choice,
@@ -68,6 +69,9 @@ class Game:
         self.all_sprites = pygame.sprite.Group()  # 화면에 그릴 모든 스프라이트
         self.bullets = pygame.sprite.Group()
         self.enemies = pygame.sprite.Group()
+        # ------------------
+        self.effects = pygame.sprite.Group()
+        # ------------------
         self.player = Player()
         self.all_sprites.add(self.player)
         self.score = 0
@@ -162,8 +166,11 @@ class Game:
     # ---------------- 갱신 ----------------
     def update(self):
         # ------------------
-        if self.game_over or self.choosing_augment():
-            return  # 게임 오버와 증강체 선택 중에는 배경까지 멈춘다.
+        if self.choosing_augment():
+            return  # 증강 선택 중에는 효과도 멈춘다.
+        self.effects.update()  # 게임 종료 직전에 생긴 효과도 끝까지 재생한다.
+        if self.game_over:
+            return
         # ------------------
 
         self.background.update()
@@ -179,15 +186,21 @@ class Game:
         # ------------------
         for enemy in self.enemies:
             for bullet in pygame.sprite.spritecollide(enemy, self.bullets, False):
-                bullet.hit(enemy)
+                if bullet.hit(enemy):
+                    impact = enemy.rect.clip(bullet.rect).center
+                    self.effects.add(HitEffect(impact))
             if enemy.hp <= 0:
+                self.effects.add(Explosion(enemy.rect, delay=EXPLOSION_DELAY))
                 enemy.kill()
                 self.score += enemy.score
         # ------------------
 
         # ------------------
         for enemy in list(self.enemies):
-            if self.player.rect.colliderect(enemy.rect) or enemy.rect.top > HEIGHT:
+            collided = self.player.rect.colliderect(enemy.rect)
+            if collided or enemy.rect.top > HEIGHT:
+                if collided:
+                    self.effects.add(Explosion(enemy.rect))
                 enemy.kill()
                 self.lose_life()
         # ------------------
@@ -224,6 +237,7 @@ class Game:
             return
         self.all_sprites.draw(self.screen)
         # ------------------
+        self.effects.draw(self.screen)
         for enemy in self.enemies:
             enemy.draw_hp_bar(self.screen)
         # ------------------
