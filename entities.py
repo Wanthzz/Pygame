@@ -11,10 +11,13 @@ from settings import (
     ASSET_DIR, WIDTH, HEIGHT,
     # ------------------
     PLAYER_SHEET, PLAYER_COLS, PLAYER_ROWS, PLAYER_TILT_INTERVAL, PLAYER_FLAME_INTERVAL,
-    BULLET_FRAMES, ENEMY_FRAMES, BULLET_ANIMATION_INTERVAL, ENEMY_ANIMATION_INTERVAL,
+    BULLET_FRAMES, ENEMY_TYPES, BULLET_ANIMATION_INTERVAL, ENEMY_ANIMATION_INTERVAL,
     # ------------------
     BACKGROUND_IMAGE, CLOUDS_IMAGE, BACKGROUND_SCALE, BACKGROUND_SPEED, CLOUDS_SPEED,
-    PLAYER_SPEED, BULLET_SPEED, ENEMY_SPEED_MIN, ENEMY_SPEED_MAX,
+    # ------------------
+    PLAYER_SPEED, ATK_SPEED, ATK_DMG,
+    BULLET_SPEED, BULLET_COUNT, BULLET_SIZE, BULLET_PIERCE, RED, GREEN,
+    # ------------------
 )
 
 _image_cache = {}
@@ -76,18 +79,38 @@ class Player(pygame.sprite.Sprite):
         self.image = self.frames[0][self.tilt]
         # ------------------
         self.rect = self.image.get_rect(midbottom=(WIDTH // 2, HEIGHT - 10))
+        # ------------------
+        self.atk_speed = ATK_SPEED  # 자동 발사 간격(ms)
+        self.atk_dmg = ATK_DMG
+        self.move_speed = PLAYER_SPEED
+        self.homeguard_multiplier = 1
+        self.homeguard_cooldown_ms = 0
+        self.homeguard_ready_ms = 0
+        self.bullet_count = BULLET_COUNT
+        self.bullet_size = BULLET_SIZE
+        self.bullet_pierce = BULLET_PIERCE
+        self.crit_chance = 0.0
+        self.crit_multiplier = 1
+        self.distance_multiplier = None
+        # ------------------
 
     # ------------------
-    def update(self, keys):
+    def on_damage(self, play_time_ms):
+        self.homeguard_ready_ms = play_time_ms + self.homeguard_cooldown_ms
+    # ------------------
+
+    # ------------------
+    def update(self, keys, play_time_ms=0):
         """매 프레임 한 번 불린다. keys 는 pygame.key.get_pressed() 의 결과."""
         previous_x = self.rect.x
-        # TODO(F1): 왼쪽 방향키(keys[pygame.K_LEFT])를 누르고 있으면 PLAYER_SPEED 만큼 왼쪽으로,
-        #           오른쪽 방향키(keys[pygame.K_RIGHT])면 오른쪽으로 움직이게 할 것.
-        #           플레이어가 화면 왼쪽·오른쪽 끝 밖으로 나가지 않도록 위치를 제한.
+        speed = self.move_speed
+        if play_time_ms >= self.homeguard_ready_ms:
+            speed = round(speed * self.homeguard_multiplier)
+
         if keys[pygame.K_LEFT]:
-            self.rect.x -= PLAYER_SPEED
+            self.rect.x -= speed
         if keys[pygame.K_RIGHT]:
-            self.rect.x += PLAYER_SPEED
+            self.rect.x += speed
         self.rect.left = max(0, self.rect.left)
         self.rect.right = min(WIDTH, self.rect.right)
 
@@ -111,10 +134,27 @@ class Player(pygame.sprite.Sprite):
     # ------------------
 
     def shoot(self):
-        """플레이어 위쪽 가운데에서 출발하는 총알 하나를 만들어 돌려준다."""
-        # TODO(F2): Bullet(x, y) 를 작성할 것.
-        #           x 는 플레이어의 가로 가운데, y 는 플레이어의 위쪽 끝이므로 참고.
-        return Bullet(self.rect.centerx, self.rect.top)
+        # ------------------
+        """플레이어 위에 가로로 나란히 배치한 총알 목록을 돌려준다."""
+        bullets = [
+            Bullet(
+                self.rect.centerx, self.rect.top,
+                self.atk_dmg, self.bullet_size, self.bullet_pierce,
+                crit_chance=self.crit_chance, crit_multiplier=self.crit_multiplier,
+                distance_multiplier=self.distance_multiplier,
+            )
+            for _ in range(self.bullet_count)
+        ]
+        if len(bullets) > 1:
+            width = bullets[0].rect.width
+            spacing = width + self.rect.width // 4
+            row_width = width + (len(bullets) - 1) * spacing
+            # 화면 가장자리에서도 총알 사이의 간격을 유지한다.
+            left = max(0, min(self.rect.centerx - row_width // 2, WIDTH - row_width))
+            for i, bullet in enumerate(bullets):
+                bullet.rect.left = left + i * spacing
+        return bullets
+        # ------------------
 
 
 # ------------------
@@ -123,7 +163,7 @@ def load_animation(name, areas, scale):
     sheet = load_frame(name)
     # 총알 꼬리 길이가 달라도 모든 프레임을 첫 프레임 크기에 맞춘다.
     _, _, w, h = areas[0]
-    size = (w * scale, h * scale)
+    size = (round(w * scale), round(h * scale))
     return tuple(pygame.transform.scale(sheet.subsurface(area), size) for area in areas)
 
 
@@ -146,9 +186,35 @@ class AnimatedSprite(pygame.sprite.Sprite):
 class Bullet(AnimatedSprite):
     """플레이어가 쏜 총알. 위로 날아간다."""
 
-    def __init__(self, x, y):
-        super().__init__(BULLET_FRAMES, BULLET_ANIMATION_INTERVAL)
+    def __init__(
+        self, x, y, damage=ATK_DMG, size=BULLET_SIZE, pierce=BULLET_PIERCE,
+        *, crit_chance=0.0, crit_multiplier=1, distance_multiplier=None,
+    ):
+        name, areas, scale = BULLET_FRAMES
+        super().__init__((name, areas, scale * size), BULLET_ANIMATION_INTERVAL)
+        self.damage = damage
+        self.crit_chance = crit_chance
+        self.crit_multiplier = crit_multiplier
+        self.distance_multiplier = distance_multiplier
+        self.pierce = pierce
+        self.hit_enemies = set() if pierce else None
         self.rect = self.image.get_rect(midbottom=(x, y))
+
+    def hit(self, enemy):
+        """관통탄의 중복 명중을 막고 이번에 피해를 줬는지 반환한다."""
+        if self.pierce:
+            if enemy in self.hit_enemies:
+                return False
+            self.hit_enemies.add(enemy)
+        else:
+            self.kill()
+        damage = self.damage
+        if self.crit_chance > 0 and random.random() < self.crit_chance:
+            damage *= self.crit_multiplier
+        if self.distance_multiplier is not None:
+            damage *= self.distance_multiplier(enemy)
+        enemy.hp = round(enemy.hp - damage, 2)
+        return True
 
     def update(self):
         # TODO(F2): 매 프레임 BULLET_SPEED 만큼 위로 움직이게 할 것.
@@ -160,15 +226,29 @@ class Bullet(AnimatedSprite):
 
 
 class Enemy(AnimatedSprite):
-    """화면 위에서 나타나 아래로 내려오는 적. 세 종류 중 하나가 무작위로 나온다."""
+    """화면 위에서 나타나 아래로 내려오는 적. 종류에 따라 외형과 능력치가 정해진다."""
 
-    def __init__(self):
-        super().__init__(random.choice(ENEMY_FRAMES), ENEMY_ANIMATION_INTERVAL)
+    def __init__(self, bonus_hp=0):
+        self.enemy_type = random.choice(list(ENEMY_TYPES))
+        stats = ENEMY_TYPES[self.enemy_type]
+        super().__init__(stats["frames"], ENEMY_ANIMATION_INTERVAL)
         x = random.randint(0, WIDTH - self.image.get_width())
         self.rect = self.image.get_rect(bottomleft=(x, 0))
-        self.speed = random.randint(ENEMY_SPEED_MIN, ENEMY_SPEED_MAX)
+        self.speed = random.randint(stats["speed_min"], stats["speed_max"])
+        self.max_hp = stats["hp"] + bonus_hp
+        self.hp = self.max_hp
+        self.score = stats["score"]
 
     def update(self):
         self._update_animation()
         self.rect.y += self.speed
+
+    def draw_hp_bar(self, screen):
+        """피격된 적 위에 남은 체력은 초록색, 잃은 체력은 붉은색으로 표시한다."""
+        if self.hp == self.max_hp:
+            return
+        bar = pygame.Rect(self.rect.left, self.rect.top - 9, self.rect.width, 5)
+        pygame.draw.rect(screen, RED, bar)
+        bar.width = round(bar.width * self.hp / self.max_hp)
+        pygame.draw.rect(screen, GREEN, bar)
 # ------------------

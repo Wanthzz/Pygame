@@ -5,15 +5,25 @@ import pygame
 
 from settings import (
     WIDTH, HEIGHT, FPS, TITLE, HIGHSCORE_FILE,
-    ENEMY_SPAWN_MS, START_LIVES, SCORE_PER_ENEMY,
+    # ------------------
+    ENEMY_SPAWN_MS, ENEMY_HP_INTERVAL_MS, ENEMY_HP_GROWTH_DIVISOR,
+    START_LIVES, AUGMENT_SCORE,
+    # ------------------
     WHITE, YELLOW, RED, HUD_SHADE, GAME_OVER_SHADE,
 )
 from entities import Background, Player, Enemy
 # ------------------
 from effects import EXPLOSION_DELAY, Explosion, HitEffect
+from augment import (
+    apply_augment, create_augment_screen, get_available_augments,
+    get_augment_choices, get_augment_choice,
+)
 # ------------------
 
 SPAWN_ENEMY = pygame.USEREVENT + 1  # "적을 하나 만들 때가 됐다"는 타이머 이벤트
+# ------------------
+AUTO_FIRE = pygame.USEREVENT + 2  # 자동 공격 타이머 이벤트
+# ------------------
 
 
 def load_high_score():
@@ -65,29 +75,81 @@ class Game:
         self.player = Player()
         self.all_sprites.add(self.player)
         self.score = 0
+        # ------------------
+        pygame.time.set_timer(AUTO_FIRE, self.player.atk_speed)
+        self.play_time_ms = 0
+        self.augments = []
+        self.augment_choices = []
+        self.augment_screen = None
+        # ------------------
         self.lives = START_LIVES
         self.game_over = False
 
+    # ------------------
+    def choosing_augment(self):
+        """선택 점수에 도달했고 획득 가능한 증강체가 남아 있는지 확인한다."""
+        next_score = (len(self.augments) + 1) * AUGMENT_SCORE
+        if self.game_over or self.score < next_score:
+            return False
+        return bool(get_available_augments(self.augments))
+    # ------------------
+
+    # ------------------
+    def select_augment(self, choice):
+        """증강체를 적용하고 발사 간격이 바뀌었을 때만 타이머를 갱신한다."""
+        previous_interval = self.player.atk_speed
+        extra_lives = apply_augment(choice, self.player)
+        self.lives += extra_lives
+        if self.player.atk_speed != previous_interval:
+            # 증강체 획득 순서에 따른 오차를 줄이기 위해 타이머에 전달할 때만 반올림한다.
+            pygame.time.set_timer(AUTO_FIRE, max(1, round(self.player.atk_speed)))
+        self.augments.append(choice)
+        self.augment_choices = []
+        self.augment_screen = None
+    # ------------------
+
+    # ------------------
+    def enemy_hp_bonus(self):
+        """현재 플레이 시간에 따라 새로 등장할 적의 추가 체력을 계산한다."""
+        stage = self.play_time_ms // ENEMY_HP_INTERVAL_MS
+        return stage + stage ** 2 // ENEMY_HP_GROWTH_DIVISOR
+    # ------------------
+
     # ---------------- 입력 ----------------
     def handle_events(self):
+        # ------------------
+        paused = self.choosing_augment()
+        # ------------------
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.running = False
             elif self.on_title:
                 self.handle_title_event(event)  # 시작 화면 입력은 여기서만 처리
+            # ------------------
+            elif paused and event.type in (SPAWN_ENEMY, AUTO_FIRE):
+                continue  # 선택 키와 함께 들어온 타이머 이벤트도 무시한다.
+            # ------------------
             elif event.type == SPAWN_ENEMY and not self.game_over:
-                enemy = Enemy()
+                # ------------------
+                enemy = Enemy(bonus_hp=self.enemy_hp_bonus())
+                # ------------------
                 self.enemies.add(enemy)
                 self.all_sprites.add(enemy)
+            # ------------------
+            elif event.type == AUTO_FIRE and not self.game_over:
+                bullets = self.player.shoot()
+                self.bullets.add(*bullets)
+                self.all_sprites.add(*bullets)
+            # ------------------
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
                     self.running = False
-                # TODO(F2): 스페이스 키를 누르면 self.player.shoot() 으로 총알을 만들어
-                #           self.bullets 와 self.all_sprites 두 그룹에 넣을 것. (게임 오버 중에는 쏘지 않게)
-                elif event.key == pygame.K_SPACE and not self.game_over:
-                    bullet = self.player.shoot()
-                    self.bullets.add(bullet)
-                    self.all_sprites.add(bullet)
+                # ------------------
+                elif self.choosing_augment():
+                    choice = get_augment_choice(event.key, self.augment_choices)
+                    if choice is not None:
+                        self.select_augment(choice)
+                # ------------------
                 # TODO(F5): 게임 오버 상태에서 R 키를 누르면 self.reset() 으로 새 판을 시작할 것.
                 elif event.key == pygame.K_r and self.game_over:
                     self.reset()
@@ -104,50 +166,54 @@ class Game:
     # ---------------- 갱신 ----------------
     def update(self):
         # ------------------
+        if self.choosing_augment():
+            return  # 증강 선택 중에는 효과도 멈춘다.
         self.effects.update()  # 게임 종료 직전에 생긴 효과도 끝까지 재생한다.
-        # ------------------
         if self.game_over:
-            return  # 게임 오버면 화면(배경 포함)을 멈춤.
+            return
+        # ------------------
 
         self.background.update()
         if self.on_title:
             return  # 시작 화면에서는 배경만 흐름.
 
-        self.player.update(pygame.key.get_pressed())
+        # ------------------
+        self.player.update(pygame.key.get_pressed(), self.play_time_ms)
+        # ------------------
         self.bullets.update()
         self.enemies.update()
 
-        # TODO(F3): 총알과 적이 부딪히면 둘 다 없애고, 맞힌 적 하나당 SCORE_PER_ENEMY 점을 더할 것.
-        #           힌트: pygame.sprite.groupcollide
-        hits = pygame.sprite.groupcollide(self.enemies, self.bullets, True, True)
         # ------------------
-        for enemy, bullets in hits.items():
-            for bullet in bullets:
-                impact = enemy.rect.clip(bullet.rect).center
-                self.effects.add(HitEffect(impact))
-            self.effects.add(Explosion(enemy.rect, delay=EXPLOSION_DELAY))
-        # ------------------
-        self.score += len(hits) * SCORE_PER_ENEMY
-
-        # TODO(F4): 적이 플레이어에 닿으면 그 적을 없애고 생명(self.lives)을 1 줄일 것.
-        #           힌트: pygame.sprite.spritecollide
-        collided_enemies = pygame.sprite.spritecollide(self.player, self.enemies, True)
-        # ------------------
-        for enemy in collided_enemies:
-            self.effects.add(Explosion(enemy.rect))
-        # ------------------
-        self.lives -= len(collided_enemies)
-
-        # 화면 아래로 지나간 적은 없앨 것.
-        for enemy in list(self.enemies):
-            if enemy.rect.top > HEIGHT:
+        for enemy in self.enemies:
+            for bullet in pygame.sprite.spritecollide(enemy, self.bullets, False):
+                if bullet.hit(enemy):
+                    impact = enemy.rect.clip(bullet.rect).center
+                    self.effects.add(HitEffect(impact))
+            if enemy.hp <= 0:
+                self.effects.add(Explosion(enemy.rect, delay=EXPLOSION_DELAY))
                 enemy.kill()
-                # TODO(F4): 적이 아래로 지나갔으니 생명을 1 줄일 것.
-                self.lives -= 1
+                self.score += enemy.score
+        # ------------------
 
-        # TODO(F4): 생명이 0 이하가 되면 self.end_game() 을 실행할 것.
+        # ------------------
+        for enemy in list(self.enemies):
+            collided = self.player.rect.colliderect(enemy.rect)
+            if collided or enemy.rect.top > HEIGHT:
+                if collided:
+                    self.effects.add(Explosion(enemy.rect))
+                enemy.kill()
+                self.lose_life()
+        # ------------------
+
+    # ------------------
+    def lose_life(self):
+        if self.game_over:
+            return
+        self.lives -= 1
+        self.player.on_damage(self.play_time_ms)
         if self.lives <= 0:
             self.end_game()
+    # ------------------
 
     def end_game(self):
         """게임 오버 처리."""
@@ -172,9 +238,19 @@ class Game:
         self.all_sprites.draw(self.screen)
         # ------------------
         self.effects.draw(self.screen)
+        for enemy in self.enemies:
+            enemy.draw_hp_bar(self.screen)
         # ------------------
         if self.game_over:
             self.screen.blit(self.dark_shade, (0, 0))  # 게임 오버 글자가 잘 보이게
+        # ------------------
+        elif self.choosing_augment():
+            # 화면을 처음 열 때만 뽑아 선택할 때까지 카드와 키 순서를 유지한다.
+            if self.augment_screen is None:
+                self.augment_choices = get_augment_choices(self.augments)
+                self.augment_screen = create_augment_screen(self.augment_choices)
+            self.screen.blit(self.augment_screen, (0, 0))
+        # ------------------
         self.screen.blit(self.hud_shade, (0, 0))  # 점수·생명 글자 뒤 어두운 띠
         self.draw_text(f"LIVES: {self.lives}", self.font, WHITE, topright=(WIDTH - 10, 10))
         # TODO(F3): 화면 왼쪽 위에 현재 점수를 "SCORE: 120" 형태로 표시할 것.
@@ -189,7 +265,9 @@ class Game:
         self.screen.blit(self.dark_shade, (0, 0))
         self.draw_text(TITLE, self.big_font, YELLOW, center=(cx, 150))
         self.screen.blit(self.player.image, self.player.image.get_rect(center=(cx, 270)))
-        controls = ("LEFT / RIGHT : Move", "SPACE : Shoot", "R : Restart", "ESC : Quit")
+        # ------------------
+        controls = ("LEFT / RIGHT : Move", "R : Restart", "ESC : Quit")
+        # ------------------
         for i, line in enumerate(controls):
             self.draw_text(line, self.font, WHITE, center=(cx, 370 + i * 34))
         if pygame.time.get_ticks() // 500 % 2 == 0:  # 0.5초마다 깜빡임
@@ -207,6 +285,11 @@ class Game:
     # ---------------- 게임 루프 ----------------
     def step(self):
         """한 프레임: 입력 → 갱신 → 그리기."""
+        # ------------------
+        # 입력으로 게임이 시작·재개되기 전에 직전 프레임의 플레이 시간만 누적한다.
+        if not self.on_title and not self.game_over and not self.choosing_augment():
+            self.play_time_ms += self.clock.get_time()
+        # ------------------
         self.handle_events()
         self.update()
         self.draw()
